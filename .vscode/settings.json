@@ -23,4 +23,11 @@
         "--profile",
         "test"
     ],
+    "rust-analyzer.cargo.features": [
+        // "proc-macro",
+        // "only_safe",
+    ],
+    "cSpell.words": [
+        "noalloc"
+    ],
 }

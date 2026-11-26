@@ -45,7 +45,7 @@ const RFC1924_ALPHABET: &[u8; RFC1924_ALPHABET_LEN] =
 
 // Do at compile time to avoid the overhead of building the table at runtime.
 // No iterator available at compile time, so we have to generate the table with a const function.
-const U8_COUNT_VALUE: usize = std::u8::MAX as usize + 1;
+const U8_COUNT_VALUE: usize = u8::MAX as usize + 1;
 const fn generate_rfc1924_decode_table() -> [Option<u8>; U8_COUNT_VALUE] {
     let mut table: [Option<u8>; U8_COUNT_VALUE] = [None; U8_COUNT_VALUE];
     let mut i = 0;
@@ -86,14 +86,14 @@ fn byte_to_char85(x85: u8) -> u8 {
 ///
 /// const function allow you to evaluate it at compile time (usefull for set buffer size for no_alloc version)
 ///
-pub const fn calc_encode_len(indata_bytes_len: usize) -> usize {
-    calc_encode_len_typed(indata_bytes_len).0
+pub const fn calc_encode_len(in_data_bytes_len: usize) -> usize {
+    calc_encode_len_typed(in_data_bytes_len).0
 }
 
 struct EncodeLen(usize);
-const fn calc_encode_len_typed(indata_bytes_len: usize) -> EncodeLen {
-    let chunks_num = indata_bytes_len / 4;
-    let remain = indata_bytes_len - (chunks_num * 4); // Modulo is more expensive than sub, so we do it this way
+const fn calc_encode_len_typed(in_data_bytes_len: usize) -> EncodeLen {
+    let chunks_num = in_data_bytes_len / 4;
+    let remain = in_data_bytes_len - (chunks_num * 4); // Modulo is more expensive than sub, so we do it this way
     if remain == 0 {
         EncodeLen(chunks_num * 5)
     } else {
@@ -102,14 +102,14 @@ const fn calc_encode_len_typed(indata_bytes_len: usize) -> EncodeLen {
 }
 
 /// During decoding, this function is used to calculate size to allocate for output buffer.
-pub const fn calc_decode_len(indata_bytes_len: usize) -> usize {
-    calc_decode_len_typed(indata_bytes_len).0
+pub const fn calc_decode_len(in_data_bytes_len: usize) -> usize {
+    calc_decode_len_typed(in_data_bytes_len).0
 }
 
 struct DecodeLen(usize);
-const fn calc_decode_len_typed(indata_bytes_len: usize) -> DecodeLen {
-    let chunks_num = indata_bytes_len / 5;
-    let remain = indata_bytes_len - (chunks_num * 5); // Mod is more expensive than sub, so we do it this way
+const fn calc_decode_len_typed(in_data_bytes_len: usize) -> DecodeLen {
+    let chunks_num = in_data_bytes_len / 5;
+    let remain = in_data_bytes_len - (chunks_num * 5); // Mod is more expensive than sub, so we do it this way
     if remain == 0 {
         DecodeLen(chunks_num * 4)
     } else {
@@ -121,12 +121,12 @@ const fn calc_decode_len_typed(indata_bytes_len: usize) -> DecodeLen {
 ///
 /// allow source as String, &str, &[u8]
 ///
-pub fn encode<T>(indata: T) -> String
+pub fn encode<T>(in_data: &T) -> String
 where
-    T: AsRef<[u8]>,
+    T: AsRef<[u8]> + ?Sized,
 {
-    fn inner(indata: &[u8]) -> String {
-        let final_encoded_len = calc_encode_len_typed(indata.len());
+    fn inner(in_data: &[u8]) -> String {
+        let final_encoded_len = calc_encode_len_typed(in_data.len());
         let mut out;
 
         #[cfg(not(feature = "only_safe"))]
@@ -139,11 +139,11 @@ where
         }
         #[cfg(feature = "only_safe")]
         {
-            out = vec![0; final_encoded_len];
+            out = vec![0; final_encoded_len.0];
         }
         // This no unsafe variant is same speed on big size array, but slower -+70% for short (8->16bytes size ??))
         // let mut out = vec![0; encode_len];
-        let _ = encode_noalloc_inner(indata, final_encoded_len, &mut out).unwrap();
+        let _ = encode_noalloc_inner(in_data, final_encoded_len, &mut out).unwrap();
 
         // encode_noalloc  unwrap can't failed because we pre-allocate right size
         //
@@ -163,28 +163,28 @@ where
         }
     }
 
-    inner(indata.as_ref())
+    inner(in_data.as_ref())
 }
 
-/// encode_noalloc will encode indata to out slice.
+/// encode_noalloc will encode in_data to out slice.
 ///
 /// out slice must be big enough or Error will be return.
 ///
 /// you can use calc_encode_len() to compute need size for output buffer
 ///
 /// returned slice reference a sub part of given out slice
-pub fn encode_noalloc<'a>(indata: &[u8], out: &'a mut [u8]) -> Result<&'a str> {
-    let final_encoded_len = calc_encode_len_typed(indata.len());
-    encode_noalloc_inner(indata, final_encoded_len, out)
+pub fn encode_noalloc<'a>(in_data: &[u8], out: &'a mut [u8]) -> Result<&'a str> {
+    let final_encoded_len = calc_encode_len_typed(in_data.len());
+    encode_noalloc_inner(in_data, final_encoded_len, out)
 }
 
 /// you can use calc_encode_len() to compute need size for output buffer
 fn encode_noalloc_inner<'a>(
-    indata: &[u8],
+    in_data: &[u8],
     final_encoded_len: EncodeLen,
     out: &'a mut [u8],
 ) -> Result<&'a str> {
-    let chunks = indata.chunks_exact(4);
+    let chunks = in_data.chunks_exact(4);
     let remainder = chunks.remainder();
     let final_encoded_len = final_encoded_len.0;
 
@@ -234,15 +234,15 @@ fn encode_noalloc_inner<'a>(
     }
 }
 
-/// decode indata as base85 encoded to a new allocated Vec of u8
+/// decode in_data as base85 encoded to a new allocated Vec of u8
 ///
 /// allow source as String, &str, [u8]
-pub fn decode<T>(indata: T) -> Result<Vec<u8>>
+pub fn decode<T>(in_data: T) -> Result<Vec<u8>>
 where
     T: AsRef<[u8]>,
 {
-    fn inner(indata: &[u8]) -> Result<Vec<u8>> {
-        let final_decoded_len = calc_decode_len_typed(indata.len());
+    fn inner(in_data: &[u8]) -> Result<Vec<u8>> {
+        let final_decoded_len = calc_decode_len_typed(in_data.len());
         let mut out;
 
         #[cfg(not(feature = "only_safe"))]
@@ -255,37 +255,37 @@ where
         }
         #[cfg(feature = "only_safe")]
         {
-            out = vec![0; final_decoded_len];
+            out = vec![0; final_decoded_len.0];
         }
 
-        match decode_noalloc_inner(indata, final_decoded_len, &mut out) {
+        match decode_noalloc_inner(in_data, final_decoded_len, &mut out) {
             Ok(_) => Ok(out),
             Err(Error::Overflow) => Err(Error::Overflow),
             Err(_e) => Err(Error::UnexpectedEof),
         }
     }
-    inner(indata.as_ref())
+    inner(in_data.as_ref())
 }
 
-/// decode() process indata as base85 encoded string and decode it to out slice
+/// decode() process in_data as base85 encoded string and decode it to out slice
 ///
 /// you can use calc_decode_len() to compute need size for output buffer
 ///
 /// returned slice reference a sub part of given out slice
-pub fn decode_noalloc<'a>(indata: &[u8], out: &'a mut [u8]) -> Result<&'a mut [u8]> {
-    let final_decoded_len = calc_decode_len_typed(indata.len());
-    decode_noalloc_inner(indata, final_decoded_len, out)
+pub fn decode_noalloc<'a>(in_data: &[u8], out: &'a mut [u8]) -> Result<&'a mut [u8]> {
+    let final_decoded_len = calc_decode_len_typed(in_data.len());
+    decode_noalloc_inner(in_data, final_decoded_len, out)
 }
 
 /// decode_noalloc_inner() this is the internal function
 ///
 /// she **assert** than final_decoded_len is result of calc_decode_len()
 fn decode_noalloc_inner<'a>(
-    indata: &[u8],
+    in_data: &[u8],
     final_decoded_len: DecodeLen,
     out: &'a mut [u8],
 ) -> Result<&'a mut [u8]> {
-    let chunks = indata.chunks_exact(5);
+    let chunks = in_data.chunks_exact(5);
     let remainder = chunks.remainder();
     let final_decoded_len = final_decoded_len.0;
     if out.len() < final_decoded_len {
@@ -517,5 +517,22 @@ mod tests {
         );
         let one = encode(&[0xFF]);
         assert_eq!(decode(one.as_bytes()).unwrap(), vec![0xFF]);
+    }
+
+    #[test]
+    fn api_generic_signature() {
+        const WANTED_RESULT: &str = "VPRom";
+
+        let u8_array: [u8; 4] = [97_u8, 97, 97, 97]; // ("aaaa", "VPRom"),
+        assert_eq!(WANTED_RESULT, encode(&u8_array));
+
+        let the_vec: Vec<u8> = vec![97_u8, 97, 97, 97];
+        assert_eq!(WANTED_RESULT, encode(&the_vec));
+
+        let the_str: &str = "aaaa";
+        assert_eq!(WANTED_RESULT, encode(the_str));
+
+        let the_string = the_str.to_string();
+        assert_eq!(WANTED_RESULT, encode(&the_string));
     }
 }

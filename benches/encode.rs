@@ -8,30 +8,30 @@ use rand::{rngs::ThreadRng, Rng};
 use std::hint::black_box;
 
 fn encode_benchmark(c: &mut Criterion) {
-    let mut testdata = vec![0; 0x100000];
-    ThreadRng::default().fill_bytes(&mut testdata);
-    let encoded = encode(&testdata);
+    let mut test_data = vec![0; 0x100000];
+    ThreadRng::default().fill_bytes(&mut test_data);
+    let encoded = encode(&test_data);
     c.bench_function("encoder", |b| {
         b.iter(|| {
-            let _ = encode(black_box(&testdata));
+            let _ = encode(black_box(&test_data));
         })
     });
 
     c.bench_function("encoder_prime", |b| {
         b.iter(|| {
-            let _ = encode(black_box(&testdata[..100003]));
+            let _ = encode(black_box(&test_data[..100003]));
         })
     });
 
     c.bench_function("encoder_1K", |b| {
         b.iter(|| {
-            let _ = encode(black_box(&testdata[..1024]));
+            let _ = encode(black_box(&test_data[..1024]));
         })
     });
 
     c.bench_function("encoder_32B", |b| {
         b.iter(|| {
-            let _ = encode(black_box(&testdata[..32]));
+            let _ = encode(black_box(&test_data[..32]));
         })
     });
 

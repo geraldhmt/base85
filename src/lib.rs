@@ -123,9 +123,31 @@ pub fn encode(indata: &[u8]) -> String {
     unsafe { String::from_utf8_unchecked(std::mem::transmute::<_, Vec<u8>>(out)) }
 }
 
+/// Whitespace that decode() skips: `\n`, `\r`, `\t` and space.
+#[inline]
+fn is_skipped_whitespace(c: u8) -> bool {
+    matches!(c, b'\n' | b'\r' | b'\t' | b' ')
+}
+
 /// decode() turns a string of encoded data into a slice of bytes
+///
+/// ASCII whitespace (`\n`, `\r`, `\t`, space) in the input is ignored, so line-wrapped
+/// data can be decoded as is.
 pub fn decode(instr: &str) -> Result<Vec<u8>> {
     let indata = instr.as_bytes();
+    if indata.iter().copied().any(is_skipped_whitespace) {
+        let filtered: Vec<u8> = indata
+            .iter()
+            .copied()
+            .filter(|&c| !is_skipped_whitespace(c))
+            .collect();
+        decode_bytes(&filtered)
+    } else {
+        decode_bytes(indata)
+    }
+}
+
+fn decode_bytes(indata: &[u8]) -> Result<Vec<u8>> {
     let chunks = indata.chunks_exact(5);
     let remainder = chunks.remainder();
     let capacity = if remainder.is_empty() {
@@ -251,5 +273,34 @@ mod tests {
         assert_eq!(decode(&max).unwrap(), vec![0xFF, 0xFF, 0xFF, 0xFF]);
         let one = encode(&[0xFF]);
         assert_eq!(decode(&one).unwrap(), vec![0xFF]);
+    }
+
+    #[test]
+    fn test_decode_ignores_whitespace() {
+        let data = b"Hello, world! This is base85.";
+        let encoded = encode(data);
+
+        // Line-wrapped input, as well as leading and trailing whitespace, decodes to the same bytes.
+        let wrapped = format!(
+            "{}\n{}\r\n{}",
+            &encoded[..10],
+            &encoded[10..20],
+            &encoded[20..]
+        );
+        assert_eq!(decode(&wrapped).unwrap(), data);
+        assert_eq!(decode(&format!("{encoded}\n")).unwrap(), data);
+        assert_eq!(decode(&format!(" \t{encoded}")).unwrap(), data);
+
+        // Whitespace inside a group and inside the trailing partial group is skipped too.
+        assert_eq!(decode("V P\tRom\nV\rPO").unwrap(), b"aaaaaa");
+
+        // Input made only of whitespace decodes to nothing.
+        assert_eq!(decode(" \n\r\t").unwrap(), b"");
+
+        // Other control characters are still rejected.
+        assert!(matches!(
+            decode("VPR\x0bom"),
+            Err(Error::InvalidCharacter(0x0b))
+        ));
     }
 }
